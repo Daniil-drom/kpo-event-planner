@@ -113,6 +113,26 @@ class CatalogIT {
         assertThat(list.path("items").get(0).path("nextSessionHasTime").asBoolean()).isFalse();
         assertThat(http.getForObject(url.replace("2030-03-31","2030-04-01"),JsonNode.class).path("totalItems").asInt()).isZero();
     }
+    @Test void displaysTheSessionMatchingTheDateFilterIncludingPastDates() throws Exception {
+        String pastStart = "2020-01-02T07:00:00Z";
+        String futureStart = "2099-12-01T10:00:00Z";
+        save(event("Concert").put("start_time", pastStart).put("end_time", "2020-01-02T08:00:00Z"));
+        String catalogue = "/api/events?category=linked-events:test:concert&free=true";
+        String pastDay = catalogue + "&dateFrom=2020-01-02&dateTo=2020-01-02";
+        var past = http.getForObject(pastDay, JsonNode.class);
+        assertThat(past.path("totalItems").asInt()).isEqualTo(1);
+        assertThat(past.path("items").get(0).path("nextSession").asText()).isEqualTo(pastStart);
+        assertThat(http.getForObject(catalogue, JsonNode.class).path("totalItems").asInt()).isZero();
+
+        db.update("""
+                INSERT INTO event_sessions(event_id,start_at,end_at)
+                VALUES (?,CAST(? AS timestamptz),TIMESTAMPTZ '2099-12-01 11:00:00+00')
+                """, eventId(), futureStart);
+        var filtered = http.getForObject(pastDay, JsonNode.class);
+        assertThat(filtered.path("items").get(0).path("nextSession").asText()).isEqualTo(pastStart);
+        assertThat(http.getForObject(catalogue, JsonNode.class)
+                .path("items").get(0).path("nextSession").asText()).isEqualTo(futureStart);
+    }
     @Test void validatesRequestsAndMissingEvent() {
         for(var url:List.of("/api/events?size=101","/api/events?page=-1","/api/events?city=unknown","/api/events?city=spb","/api/events?dateFrom=2030-02-01&dateTo=2030-01-01"))
             assertThat(http.getForEntity(url,String.class).getStatusCode().value()).isEqualTo(400);

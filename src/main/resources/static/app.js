@@ -29,14 +29,15 @@ function source(url) {
   link.rel = 'noopener noreferrer';
   return link;
 }
-function saveVisitButton(id) {
+function saveVisitButton(id, sessionStart) {
   const button = element('button', 'Добавить в расписание');
   button.type = 'button';
   button.dataset.saveEvent = id;
+  if (sessionStart) button.dataset.sessionStart = sessionStart;
   button.className = 'secondary-button';
   return button;
 }
-async function showDetail(id) {
+async function showDetail(id, sessionStart) {
   const current = ++detailRequest;
   const dialog = $('detail');
   $('detail-content').replaceChildren(element('p', 'Загрузка…'));
@@ -51,7 +52,7 @@ async function showDetail(id) {
     for (const session of event.sessions) nodes.push(element('p',
       time(session.startAt, event.timezone, session.hasStartTime) + ' — ' + (session.isEndless ? 'без даты окончания' : time(session.endAt, event.timezone, session.hasEndTime))));
     if (!event.isActive) nodes.push(element('p', 'Событие больше не доступно в актуальном каталоге.'));
-    nodes.push(saveVisitButton(event.id), source(event.siteUrl));
+    nodes.push(saveVisitButton(event.id, sessionStart ?? event.nextSession), source(event.siteUrl));
     $('detail-content').replaceChildren(...nodes);
     document.dispatchEvent(new CustomEvent('planner:catalog-rendered'));
   } catch (error) {
@@ -74,10 +75,10 @@ async function loadEvents() {
       const card = element('article', '');
       card.className = 'event-card';
       const button = element('button', 'Открыть событие');
-      button.addEventListener('click', () => showDetail(event.id));
+      button.addEventListener('click', () => showDetail(event.id, event.nextSession));
       card.append(element('h3', event.title), element('p', time(event.nextSession, event.timezone, event.nextSessionHasTime)),
         element('p', event.place || 'Место уточняется'), element('p', event.isFree ? 'Бесплатно' : event.price || 'Стоимость уточняется'),
-        button, saveVisitButton(event.id), source(event.siteUrl));
+        button, saveVisitButton(event.id, event.nextSession), source(event.siteUrl));
       $('events').append(card);
     }
     $('notice').textContent = data.totalItems ? 'Найдено: ' + data.totalItems : 'По выбранным фильтрам мероприятий пока нет.';

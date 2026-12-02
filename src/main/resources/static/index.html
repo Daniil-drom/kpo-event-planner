@@ -78,12 +78,26 @@
           <option value="PLANNED">Запланировано</option>
           <option value="VISITED">Посещено</option>
         </select>
-        <p id="visit-timezone"></p>
-        <label for="visit-start">Начало посещения</label>
-        <input id="visit-start" type="datetime-local" step="1">
-        <label for="visit-end">Окончание посещения</label>
-        <input id="visit-end" type="datetime-local" step="1">
-        <p class="form-hint">Для статуса «Запланировано» укажите оба времени. В остальных статусах их можно оставить пустыми.</p>
+        <p id="visit-session-summary" class="visit-session" hidden></p>
+        <div id="visit-session-choice" class="visit-session" hidden>
+          <label for="visit-session">Сеанс мероприятия</label>
+          <select id="visit-session"></select>
+        </div>
+        <fieldset id="visit-period" aria-describedby="visit-timezone">
+          <legend>Время посещения</legend>
+          <p id="visit-timezone"></p>
+          <div class="visit-time-grid">
+            <label>Дата посещения<input id="visit-date" type="date"></label>
+            <label>Начало<input id="visit-start" type="time" step="60"></label>
+            <label>Окончание<input id="visit-end" type="time" step="60"></label>
+          </div>
+          <div class="visit-period-actions">
+            <label class="check"><input id="visit-other-end-date" type="checkbox"> Окончание в другой день</label>
+            <button id="clear-visit-time" type="button" class="secondary-button" hidden>Без времени</button>
+          </div>
+          <label id="visit-end-date-field" hidden>Дата окончания<input id="visit-end-date" type="date"></label>
+          <p class="form-hint">Для статуса «Запланировано» укажите дату, начало и окончание.</p>
+        </fieldset>
         <div id="visit-conflicts" class="conflict-box" hidden>
           <p>Посещение пересекается с другими запланированными мероприятиями:</p>
           <ul id="visit-conflict-list"></ul>

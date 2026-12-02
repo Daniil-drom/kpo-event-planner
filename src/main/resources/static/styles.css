@@ -28,6 +28,17 @@ body { margin: 0; font-family: Arial, sans-serif; color: #18302b; background: #f
 #auth-form { display: grid; gap: 10px; }
 #visit-form { display: grid; gap: 10px; }
 #visit-form input, #visit-form select { width: 100%; min-width: 0; }
+#visit-availability:empty { display: none; }
+.visit-session { margin: 0; padding: 10px 12px; border-radius: 6px; background: #f0f5ef; }
+#visit-session-choice { display: grid; gap: 6px; }
+#visit-period { min-inline-size: 0; margin: 2px 0 0; padding: 10px 12px 12px; border: 1px solid #dce2d8; border-radius: 8px; }
+#visit-period legend { padding-inline: 5px; font-weight: bold; }
+#visit-timezone { margin: 0 0 10px; }
+.visit-time-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); gap: 8px; }
+.visit-time-grid label, #visit-end-date-field { display: grid; gap: 4px; min-width: 0; }
+.visit-period-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-block: 10px; }
+#visit-end-date-field { max-width: 220px; margin-bottom: 10px; }
+#visit-period .form-hint { margin: 0; }
 #visit-form .check { display: flex; align-items: start; gap: 8px; }
 #visit-form .check input { width: auto; margin-top: 6px; }
 .form-hint, #visit-timezone, #schedule-timezone { color: #53665e; font-size: 13px; }
@@ -36,6 +47,7 @@ body { margin: 0; font-family: Arial, sans-serif; color: #18302b; background: #f
 .conflict-box p { margin-top: 0; }
 .conflict-box ul { padding-left: 22px; }
 #visit-notice { min-height: 1.5em; overflow-wrap: anywhere; }
+#visit-notice:empty { min-height: 0; margin: 0; }
 .schedule-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .visit-status { font-weight: bold; color: #276149; }
 .visit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -70,4 +82,7 @@ a { color: #276149; }
   main { padding-block: 28px; }
   .catalog { padding: 16px; }
   .city-field, select { width: 100%; min-width: 0; }
+  #visit-dialog { padding: 16px; }
+  .visit-time-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visit-time-grid label:first-child { grid-column: 1 / -1; }
 }

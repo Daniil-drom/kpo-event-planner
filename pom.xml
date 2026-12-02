@@ -10,7 +10,7 @@
     </parent>
     <groupId>ru.kpo</groupId>
     <artifactId>event-planner</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <name>Event Planner</name>
     <description>Персональное расписание городских мероприятий</description>
     <properties>

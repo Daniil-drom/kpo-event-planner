@@ -3,8 +3,17 @@
   const auth = window.plannerAuth;
   const dialog = byId('visit-dialog');
   const form = byId('visit-form');
+  const sessionSelect = byId('visit-session');
+  const visitDate = byId('visit-date');
+  const visitStart = byId('visit-start');
+  const visitEnd = byId('visit-end');
+  const otherEndDate = byId('visit-other-end-date');
+  const visitEndDate = byId('visit-end-date');
+  const clearTime = byId('clear-visit-time');
   const statuses = {WANT_TO_VISIT: 'Хочу посетить', PLANNED: 'Запланировано', VISITED: 'Посещено'};
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const minuteMs = 60_000;
+  const dayMs = 86_400_000;
   let visits = [];
   let ready = false;
   let loading = false;
@@ -15,7 +24,6 @@
   let editing = null;
 
   byId('schedule-timezone').textContent = 'Время посещений — ' + zone + ' (часовой пояс вашего устройства).';
-  byId('visit-timezone').textContent = 'Введите время в часовом поясе устройства: ' + zone + '.';
 
   function updateCatalogButtons() {
     for (const button of document.querySelectorAll('.visit-action')) button.disabled = busy || !ready;
@@ -121,7 +129,7 @@
 
   function setBusy(value) {
     busy = value;
-    for (const id of ['close-visit', 'visit-status', 'visit-start', 'visit-end', 'accept-conflict', 'save-visit'])
+    for (const id of ['close-visit', 'visit-status', 'visit-session', 'visit-period', 'accept-conflict', 'save-visit'])
       byId(id).disabled = value;
     for (const button of document.querySelectorAll('.visit-action')) button.disabled = value;
     byId('refresh-visits').disabled = value || loading;
@@ -135,20 +143,109 @@
     byId('accept-conflict').checked = false;
   }
 
-  function requireTime() {
-    const required = byId('visit-status').value === 'PLANNED';
-    byId('visit-start').required = byId('visit-end').required = required;
+  function updateTimeFields() {
+    const planned = byId('visit-status').value === 'PLANNED';
+    const hasTime = Boolean(visitStart.value || visitEnd.value);
+    visitDate.required = visitStart.required = visitEnd.required = planned || hasTime;
+    byId('visit-end-date-field').hidden = !otherEndDate.checked;
+    visitEndDate.required = otherEndDate.checked && (planned || hasTime);
+    clearTime.hidden = planned || !(hasTime || visitDate.value || otherEndDate.checked);
   }
 
-  function localInput(value) {
-    if (!value) return '';
-    const date = new Date(value);
-    const pad = (n) => String(n).padStart(2, '0');
-    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
-      + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+  function localDateTime(formatter, instant) {
+    const {year, month, day, hour, minute} = Object.fromEntries(
+      formatter.formatToParts(instant).map(({type, value}) => [type, value]));
+    return year.padStart(4, '0') + '-' + month + '-' + day + 'T' + hour + ':' + minute;
   }
 
-  async function openEditor(eventId, visit = null) {
+  function resolveTime(date, clock, reference) {
+    if (!clock) return null;
+    const value = date + 'T' + clock.slice(0, 5);
+    const {formatter} = editing;
+    if (reference && localDateTime(formatter, Date.parse(reference)) === value) return reference;
+    const utc = Date.parse(value + 'Z');
+    if (!Number.isFinite(utc)) throw new Error('Проверьте дату и время посещения.');
+
+    // Sample both sides of daylight-saving changes. For a repeated hour without
+    // a source timestamp, use its first occurrence.
+    const possible = [utc - dayMs, utc, utc + dayMs].map((probe) => {
+      const offset = Date.parse(localDateTime(formatter, probe) + 'Z') - probe;
+      return utc - offset;
+    }).sort((a, b) => a - b);
+    const instant = possible.find((candidate) => localDateTime(formatter, candidate) === value);
+    if (instant === undefined) throw new Error('Это время пропущено при переводе часов. Выберите другое время.');
+    return new Date(instant).toISOString();
+  }
+
+  function setVisitTime(range, saved = false) {
+    const {startAt, endAt, hasStartTime = true, hasEndTime = true, isEndless = false} = range ?? {};
+    const {formatter} = editing;
+    const [startDate, startClock] = startAt ? localDateTime(formatter, Date.parse(startAt)).split('T') : ['', ''];
+    const [endDate, endClock] = endAt && !isEndless ? localDateTime(formatter, Date.parse(endAt)).split('T') : ['', ''];
+    const asMinute = (value) => new Date(Math.floor(Date.parse(value) / minuteMs) * minuteMs).toISOString();
+    const startReference = startClock && hasStartTime ? (saved ? startAt : asMinute(startAt)) : null;
+    let endReference = endClock && hasEndTime ? (saved ? endAt : asMinute(endAt)) : null;
+    if (!saved && startReference && endReference && Date.parse(endReference) <= Date.parse(startReference)) {
+      endReference = null;
+    }
+
+    editing.referenceTimes = {startAt: startReference, endAt: endReference};
+    visitDate.value = startDate || endDate;
+    visitStart.value = startReference ? startClock : '';
+    visitEnd.value = endReference ? endClock : '';
+    otherEndDate.checked = Boolean(startDate && endDate && startDate !== endDate);
+    visitEndDate.value = otherEndDate.checked ? endDate : '';
+    onTimeChange();
+  }
+
+  function sessionText(session, formatter, dateLabel) {
+    const clockText = (value, hasTime) => dateLabel.format(Date.parse(value))
+      + (hasTime ? ', ' + localDateTime(formatter, Date.parse(value)).split('T')[1] : '');
+    if (!session.startAt) return session.endAt && !session.isEndless
+      ? 'До ' + clockText(session.endAt, session.hasEndTime)
+      : 'Время сеанса уточняется';
+    const start = clockText(session.startAt, session.hasStartTime);
+    if (!session.endAt || session.isEndless) return start;
+    const [startDate] = localDateTime(formatter, Date.parse(session.startAt)).split('T');
+    const [endDate, endTime] = localDateTime(formatter, Date.parse(session.endAt)).split('T');
+    if (startDate === endDate) return session.hasEndTime ? start + ' — ' + endTime : start;
+    return start + ' — ' + clockText(session.endAt, session.hasEndTime);
+  }
+
+  function renderSessions(preferredStart) {
+    const {event, visit, formatter} = editing;
+    const sessions = event.sessions;
+    const years = new Set(sessions.flatMap((session) => [session.startAt, session.endAt])
+      .filter(Boolean).map((value) => localDateTime(formatter, Date.parse(value)).slice(0, 4)));
+    const dateLabel = new Intl.DateTimeFormat('ru-RU', {
+      timeZone: event.timezone, day: '2-digit', month: '2-digit',
+      year: sessions.length > 1 && years.size === 1 ? undefined : 'numeric'
+    });
+    const labels = sessions.map((session) => sessionText(session, formatter, dateLabel));
+    const summary = byId('visit-session-summary');
+    summary.hidden = sessions.length !== 1;
+    summary.textContent = sessions.length === 1 ? 'Сеанс мероприятия · ' + labels[0] : '';
+    byId('visit-session-choice').hidden = sessions.length < 2;
+    sessionSelect.replaceChildren(...labels.map((label, index) => new Option(label, index)));
+
+    const savedStart = Date.parse(visit?.startAt);
+    const saved = sessions.findIndex((session) => Date.parse(session.startAt) <= savedStart
+      && (session.isEndless || Date.parse(session.endAt ?? session.startAt) >= savedStart));
+    const preferred = sessions.findIndex((session) => session.startAt && session.startAt === preferredStart);
+    const now = Date.now();
+    const upcoming = sessions.findIndex((session) => session.isEndless || Date.parse(session.endAt ?? session.startAt) >= now);
+    const selected = [saved, preferred, upcoming].find((index) => index >= 0) ?? 0;
+    sessionSelect.selectedIndex = selected;
+    return sessions[selected];
+  }
+
+  function onTimeChange() {
+    updateTimeFields();
+    clearConflicts();
+    byId('visit-notice').textContent = '';
+  }
+
+  async function openEditor(eventId, visit = null, preferredStart) {
     if (busy) return;
     if (!auth.user) { auth.openLogin(); return; }
     if (!ready) return;
@@ -168,14 +265,16 @@
         byId('visit-availability').textContent = 'Событие отсутствует в актуальном каталоге. Уточните сведения у организатора.';
         if (!visit) return;
       }
-      editing = {visit, event};
+      const formatter = new Intl.DateTimeFormat('en-GB', {
+        timeZone: event.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+      });
+      editing = {visit, event, formatter};
       form.reset();
-      clearConflicts();
       byId('visit-status').value = visit?.status || 'WANT_TO_VISIT';
-      byId('visit-start').value = localInput(visit?.startAt);
-      byId('visit-end').value = localInput(visit?.endAt);
-      requireTime();
-      byId('visit-notice').textContent = '';
+      byId('visit-timezone').textContent = 'Часовой пояс мероприятия — ' + event.city + ' (' + event.timezone + ').';
+      const session = renderSessions(preferredStart);
+      setVisitTime(visit ?? session, Boolean(visit));
       form.hidden = false;
       byId('visit-status').focus();
     } catch (error) {
@@ -202,7 +301,7 @@
     const button = event.target.closest('[data-save-event]');
     if (!button || button.disabled) return;
     const eventId = Number(button.dataset.saveEvent);
-    openEditor(eventId, visits.find((visit) => visit.event.id === eventId));
+    openEditor(eventId, visits.find((visit) => visit.event.id === eventId), button.dataset.sessionStart);
   });
   byId('schedule-login').addEventListener('click', () => auth.openLogin());
   byId('refresh-visits').addEventListener('click', () => loadVisits());
@@ -210,10 +309,17 @@
   byId('close-visit').addEventListener('click', () => { if (!busy) dialog.close(); });
   dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
   dialog.addEventListener('close', () => { editorRequest++; editing = null; clearConflicts(); form.reset(); });
-  for (const id of ['visit-status', 'visit-start', 'visit-end']) byId(id).addEventListener('input', () => {
-    requireTime();
-    clearConflicts();
-    byId('visit-notice').textContent = '';
+  for (const input of [byId('visit-status'), visitDate, visitStart, visitEnd, visitEndDate, otherEndDate]) {
+    input.addEventListener('input', onTimeChange);
+  }
+  sessionSelect.addEventListener('change', () => {
+    if (editing) setVisitTime(editing.event.sessions[sessionSelect.selectedIndex]);
+  });
+  clearTime.addEventListener('click', () => {
+    if (editing) {
+      setVisitTime(null);
+      visitDate.focus();
+    }
   });
 
   form.addEventListener('submit', async (event) => {
@@ -225,14 +331,13 @@
     }
     const state = editing;
     const version = accountVersion;
-    const data = {
-      status: byId('visit-status').value,
-      startAt: byId('visit-start').value ? new Date(byId('visit-start').value).toISOString() : null,
-      endAt: byId('visit-end').value ? new Date(byId('visit-end').value).toISOString() : null,
-      acceptConflict: byId('accept-conflict').checked
-    };
-    if ((data.startAt == null) !== (data.endAt == null) || (data.startAt && data.endAt <= data.startAt)) {
-      byId('visit-notice').textContent = 'Укажите оба времени; окончание должно быть позже начала.';
+    const data = {status: byId('visit-status').value, acceptConflict: byId('accept-conflict').checked};
+    const endDate = otherEndDate.checked ? visitEndDate.value : visitDate.value;
+    try {
+      data.startAt = resolveTime(visitDate.value, visitStart.value, state.referenceTimes.startAt);
+      data.endAt = resolveTime(endDate, visitEnd.value, state.referenceTimes.endAt);
+    } catch (error) {
+      byId('visit-notice').textContent = error.message;
       return;
     }
     if (!state.visit) data.eventId = state.event.id;
